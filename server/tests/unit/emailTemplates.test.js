@@ -57,9 +57,9 @@ test('Email Template - Customer Quote Confirmation formatting & content', () => 
   assert.ok(result.html.includes('orders@looplayerdesign.com'));
   assert.ok(result.html.includes('www.looplayerdesign.com'));
 
-  // Ensure header uses clean typography
+  // Ensure header uses clean typography and footer embeds the official brand logo CID
   assert.ok(result.html.includes('Loop<span style="color: #2563EB;">Layer</span>'));
-  assert.ok(!result.html.includes('<img'));
+  assert.ok(result.html.includes('cid:looplayer-logo'));
 });
 
 test('Email Template - Admin Quote Notification formatting & specs', () => {
@@ -138,5 +138,19 @@ test('Email Template - Admin Reply with conversation thread', () => {
   assert.ok(result.html.includes('proof_sample.pdf'));
   assert.ok(result.html.includes('Previous Conversation History'));
   assert.ok(result.html.includes('Could you make sure the satin stitch edges are sharp?'));
+});
+
+test('Email Template - Admin Reply with Wise Payment QR Code', () => {
+  const result = renderAdminReply({
+    recipientName: 'Swapnil',
+    subject: 'Embroidery Digitizing Estimate – Inquiry #LLD-2026-000042 | LoopLayer Design',
+    message: 'Hi Swapnil,\n\nPlease find your pricing estimate below.\n\nDeliverable Formats: EXP, CND, DST, PES & PEC',
+    includePaymentQr: true,
+    referenceId: 'LLD-2026-000042',
+  });
+
+  assert.ok(result.html.includes('cid:wise-payment-qr'));
+  assert.ok(result.html.includes('Wise Payment QR Code'));
+  assert.ok(result.html.includes('cid:looplayer-logo'));
 });
 

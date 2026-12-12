@@ -77,6 +77,7 @@ export const composeAndSendEmail = async (req, res, next) => {
       attachments,
       relatedId,
       relatedType,
+      includePaymentQr,
     } = req.body;
 
     const cleanMessage = sanitizeRichText(message);
@@ -92,6 +93,7 @@ export const composeAndSendEmail = async (req, res, next) => {
       relatedId: relatedId || null,
       relatedType: relatedType || 'Direct',
       sentBy,
+      includePaymentQr: Boolean(includePaymentQr),
     });
 
     return sendSuccess(

@@ -63,12 +63,10 @@ test('Cloudinary Service - getResourceType accurately maps raster images vs raw 
 
   // Binary Embroidery, Vector, PSD, Archive files
   assert.equal(getResourceType('design.dst'), 'raw');
-  assert.equal(getResourceType('stitch.emb'), 'raw');
   assert.equal(getResourceType('pattern.pes'), 'raw');
   assert.equal(getResourceType('machine.exp'), 'raw');
-  assert.equal(getResourceType('janome.jef'), 'raw');
-  assert.equal(getResourceType('pfaff.vp3'), 'raw');
-  assert.equal(getResourceType('viking.hus'), 'raw');
+  assert.equal(getResourceType('melco.cnd'), 'raw');
+  assert.equal(getResourceType('brother.pec'), 'raw');
   assert.equal(getResourceType('artwork.ai'), 'raw');
   assert.equal(getResourceType('print.eps'), 'raw');
   assert.equal(getResourceType('layers.psd'), 'raw');
@@ -79,7 +77,7 @@ test('Cloudinary Service - getResourceType accurately maps raster images vs raw 
 
 test('Upload Configuration - all required embroidery and vector formats are whitelisted', () => {
   const requiredExtensions = [
-    'dst', 'emb', 'pes', 'exp', 'jef', 'vp3', 'hus',
+    'exp', 'cnd', 'dst', 'pes', 'pec',
     'pdf', 'ai', 'eps', 'svg', 'png', 'jpg', 'jpeg',
     'psd', 'zip', 'rar', 'tiff'
   ];

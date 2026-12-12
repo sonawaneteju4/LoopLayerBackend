@@ -4,6 +4,8 @@ import cors from "cors";
 import compression from "compression";
 import hpp from "hpp";
 import morgan from "morgan";
+import path from "path";
+import { fileURLToPath } from "url";
 
 import env from "./config/env.js";
 import logger, { morganStream } from "./utils/logger.js";
@@ -34,6 +36,11 @@ import healthRoutes from "./routes/health.routes.js";
 import webhookRoutes from "./routes/webhook.routes.js";
 
 const app = express();
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Disable ETag on API responses so admin CRM always receives fresh live JSON instead of cached 304s
+app.set("etag", false);
 
 // ==========================================
 // 1. TRUST PROXY & SECURITY HEADERS
@@ -108,6 +115,8 @@ const corsOptions = {
     "Authorization",
     "X-Requested-With",
     "Accept",
+    "Cache-Control",
+    "Pragma",
   ],
   exposedHeaders: ["Content-Disposition"],
 };
@@ -169,10 +178,21 @@ app.use("/api/health", healthRoutes);
 // ==========================================
 // 7. PRIMARY API ROUTES
 // ==========================================
+// Enforce no-cache headers on admin routes so dashboard data stays fresh
+const noCacheAdmin = (req, res, next) => {
+  if (!req.path.includes("/stream")) {
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+  }
+  next();
+};
+
+app.use("/assets", express.static(path.resolve(__dirname, "../public/assets")));
 app.use("/api/auth", authRoutes);
 app.use("/api/quote", quoteRoutes);
 app.use("/api/contact", contactRoutes);
-app.use("/api/admin", adminRoutes);
+app.use("/api/admin", noCacheAdmin, adminRoutes);
 app.use("/api/webhooks", webhookRoutes);
 app.use("/api/inbound-email", webhookRoutes);
 

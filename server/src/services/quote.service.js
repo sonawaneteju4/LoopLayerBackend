@@ -4,6 +4,7 @@ import Quote from '../models/Quote.js';
 import generateRequestId from '../utils/generateRequestId.js';
 import cloudinaryService from './cloudinary.service.js';
 import mailService from './mail.service.js';
+import sseService from './sse.service.js';
 import { sanitizeRichText } from '../middleware/validation.middleware.js';
 import { ApiError } from '../utils/response.js';
 import logger, { logUpload } from '../utils/logger.js';
@@ -94,7 +95,15 @@ export const createQuote = async (quoteData, files = []) => {
 
   logUpload(requestId, formattedFiles.length, formattedFiles);
 
-  // 6. Send non-blocking notification emails
+  // 6. Broadcast real-time update to connected Admin dashboards
+  sseService.broadcast('NEW_QUOTE', {
+    requestId: savedQuote.requestId,
+    quoteId: savedQuote._id,
+    isRush: savedQuote.isRush,
+    turnaround: savedQuote.turnaround,
+  });
+
+  // 7. Send non-blocking notification emails
   // Customer confirmation
   mailService
     .sendQuoteConfirmationToCustomer(savedQuote)
@@ -222,6 +231,11 @@ export const updateQuote = async (idOrRequestId, { status, internalNotes, author
   }
 
   await quote.save();
+  sseService.broadcast('QUOTE_UPDATED', {
+    requestId: quote.requestId,
+    quoteId: quote._id,
+    status: quote.status,
+  });
   return quote;
 };
 
@@ -242,6 +256,10 @@ export const deleteQuote = async (idOrRequestId) => {
   }
 
   await Quote.findByIdAndDelete(quote._id);
+  sseService.broadcast('QUOTE_DELETED', {
+    requestId: quote.requestId,
+    quoteId: quote._id,
+  });
 
   logger.info(`[Quote] Deleted quote ${quote.requestId} (${quote._id})`);
   return { requestId: quote.requestId, deleted: true };

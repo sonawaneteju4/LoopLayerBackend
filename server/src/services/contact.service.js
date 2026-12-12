@@ -1,5 +1,6 @@
 import Contact from '../models/Contact.js';
 import mailService from './mail.service.js';
+import sseService from './sse.service.js';
 import { sanitizeRichText } from '../middleware/validation.middleware.js';
 import { ApiError } from '../utils/response.js';
 import logger from '../utils/logger.js';
@@ -18,6 +19,12 @@ export const createContact = async (contactData) => {
   });
 
   const savedContact = await contact.save();
+
+  sseService.broadcast('NEW_CONTACT', {
+    contactId: savedContact._id,
+    name: savedContact.name,
+    subject: savedContact.subject,
+  });
 
   // Send non-blocking emails
   mailService
@@ -114,6 +121,10 @@ export const updateContact = async (id, { status, note, author = 'Admin' }) => {
   }
 
   await contact.save();
+  sseService.broadcast('CONTACT_UPDATED', {
+    contactId: contact._id,
+    status: contact.status,
+  });
   return contact;
 };
 
@@ -147,6 +158,10 @@ export const replyContact = async (id, { subject, message, sentBy = 'Admin' }) =
   contact.status = 'Replied';
 
   await contact.save();
+  sseService.broadcast('CONTACT_UPDATED', {
+    contactId: contact._id,
+    status: contact.status,
+  });
 
   return {
     contact,
@@ -162,6 +177,7 @@ export const deleteContact = async (id) => {
   if (!contact) {
     throw ApiError.notFound(`Contact inquiry with ID '${id}' not found`);
   }
+  sseService.broadcast('CONTACT_DELETED', { contactId: id });
   return { id, deleted: true };
 };
 

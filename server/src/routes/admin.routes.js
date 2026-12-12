@@ -15,7 +15,18 @@ import inboxRoutes from './inbox.routes.js';
 
 const router = Router();
 
-// Enforce admin JWT authentication across all admin endpoints
+// Enforce admin JWT authentication and zero-caching across all admin endpoints
+router.use((req, res, next) => {
+  if (!req.path.includes('/stream')) {
+    res.set({
+      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+      Pragma: 'no-cache',
+      Expires: '0',
+      'Surrogate-Control': 'no-store',
+    });
+  }
+  next();
+});
 router.use(authenticateAdmin);
 
 /**

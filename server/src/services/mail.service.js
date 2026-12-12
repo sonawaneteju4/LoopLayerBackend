@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import mailTransporter, {
   verifyMailConnection,
   getSMTPDiagnostics,
@@ -5,8 +8,52 @@ import mailTransporter, {
 import env from '../config/env.js';
 import mongoose from 'mongoose';
 import EmailLog from '../models/EmailLog.js';
+import sseService from './sse.service.js';
 import logger, { logEmailFailure } from '../utils/logger.js';
 import { ApiError } from '../utils/response.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const EMAIL_ASSETS_DIR = path.resolve(__dirname, '../../public/assets');
+
+const INLINE_ASSET_MAP = {
+  'looplayer-logo': 'logo.png',
+  'wise-payment-qr': 'wise-payment-qr.png',
+};
+
+const getInlineAssetAttachments = (html = '') => {
+  if (!html || typeof html !== 'string') return [];
+  const inlineAttachments = [];
+  for (const [cid, fileName] of Object.entries(INLINE_ASSET_MAP)) {
+    if (html.includes(`cid:${cid}`)) {
+      const assetPath = path.join(EMAIL_ASSETS_DIR, fileName);
+      if (fs.existsSync(assetPath)) {
+        inlineAttachments.push({
+          filename: fileName,
+          path: assetPath,
+          cid,
+          contentDisposition: 'inline',
+        });
+      }
+    }
+  }
+  return inlineAttachments;
+};
+
+const resolvePreviewCids = (rendered) => {
+  if (!rendered?.html) return rendered;
+  let html = rendered.html;
+  for (const [cid, fileName] of Object.entries(INLINE_ASSET_MAP)) {
+    if (html.includes(`cid:${cid}`)) {
+      const assetPath = path.join(EMAIL_ASSETS_DIR, fileName);
+      if (fs.existsSync(assetPath)) {
+        const b64 = fs.readFileSync(assetPath).toString('base64');
+        html = html.replaceAll(`cid:${cid}`, `data:image/png;base64,${b64}`);
+      }
+    }
+  }
+  return { ...rendered, html };
+};
 
 // Import templates
 import renderQuoteConfirmation from '../templates/quoteConfirmation.template.js';
@@ -191,24 +238,26 @@ export const sendMail = async ({
     }
   }
 
-  // 2. Execute SMTP transport (Zoho Mail)
+  // 2. Execute SMTP/SES transport
   try {
+    const userAttachments = Array.isArray(attachments)
+      ? attachments.map((a) => {
+          if (typeof a === 'string') return { filename: a };
+          return {
+            filename: a.filename || a.name || 'attachment',
+            content: a.content ? Buffer.from(a.content, 'base64') : undefined,
+            path: a.path || (a.url && a.url.startsWith('http') ? a.url : undefined),
+          };
+        })
+      : [];
+
     const mailOptions = {
       from: env.SMTP.FROM,
       to: cleanTo,
       subject: cleanSubject,
       html,
       text: fallbackText,
-      attachments: Array.isArray(attachments)
-        ? attachments.map((a) => {
-            if (typeof a === 'string') return { filename: a };
-            return {
-              filename: a.filename || a.name || 'attachment',
-              content: a.content ? Buffer.from(a.content, 'base64') : undefined,
-              path: a.path || (a.url && a.url.startsWith('http') ? a.url : undefined),
-            };
-          })
-        : [],
+      attachments: [...userAttachments, ...getInlineAssetAttachments(html)],
     };
 
     const info = await mailTransporter.sendMail(mailOptions);
@@ -228,6 +277,13 @@ export const sendMail = async ({
       }
     }
 
+    sseService.broadcast('EMAIL_LOG_UPDATED', {
+      emailLogId: logRecord?._id,
+      status: 'Delivered',
+      recipient: cleanTo,
+      type,
+    });
+
     logger.info(`[Mail:${providerLabel}] Delivered successfully to ${cleanTo} (${type}) | Message ID: ${info.messageId}`);
     return {
       success: true,
@@ -236,11 +292,15 @@ export const sendMail = async ({
     };
   } catch (error) {
     // Record delivery failure in audit log
-    if (logRecord) {
-      logRecord.status = 'Failed';
-      logRecord.errorMessage = error.message;
-      logRecord.lastAttemptAt = new Date();
-      await logRecord.save();
+    if (logRecord && mongoose.connection.readyState === 1) {
+      try {
+        logRecord.status = 'Failed';
+        logRecord.errorMessage = error.message;
+        logRecord.lastAttemptAt = new Date();
+        await logRecord.save();
+      } catch (dbErr) {
+        logger.warn(`[Mail] Could not update failed EmailLog status: ${dbErr.message}`);
+      }
     }
 
     logEmailFailure(cleanTo, cleanSubject, error);
@@ -355,6 +415,7 @@ export const sendReplyEmail = async ({
   relatedId = null,
   relatedType = 'System',
   sentBy = 'LoopLayer Designs Team',
+  includePaymentQr = false,
 }) => {
   const { subject: renderedSubject, html, text } = renderAdminReply({
     recipientName,
@@ -364,6 +425,7 @@ export const sendReplyEmail = async ({
     attachments,
     sentBy,
     referenceId: relatedId,
+    includePaymentQr,
   });
 
   return sendMail({
@@ -475,28 +537,40 @@ export const retryEmail = async (emailLogId) => {
   }
 
   try {
+    const userAttachments = (logRecord.attachments || [])
+      .filter((a) => a && a.url)
+      .map((a) => ({
+        filename: a.filename,
+        path: a.url,
+      }));
+
     const mailOptions = {
       from: env.SMTP.FROM,
       to: logRecord.recipient,
       subject: logRecord.subject,
       html: logRecord.htmlContent,
       text: logRecord.textContent,
-      attachments: logRecord.attachments.map((a) => ({
-        filename: a.filename,
-        path: a.url,
-      })),
+      attachments: [...userAttachments, ...getInlineAssetAttachments(logRecord.htmlContent)],
     };
 
     const info = await mailTransporter.sendMail(mailOptions);
 
+    const providerLabel = env.EMAIL_PROVIDER === 'ses' ? 'AWS SES' : 'Zoho Mail SMTP';
     logRecord.status = 'Delivered';
     logRecord.sentAt = new Date();
     logRecord.messageId = info.messageId;
     logRecord.errorMessage = null;
-    logRecord.metadata = { ...logRecord.metadata, provider: 'Zoho Mail SMTP' };
+    logRecord.metadata = { ...logRecord.metadata, provider: providerLabel };
     await logRecord.save();
 
-    logger.info(`[Mail:Zoho] Retry succeeded for log ${emailLogId} to ${logRecord.recipient}`);
+    sseService.broadcast('EMAIL_LOG_UPDATED', {
+      emailLogId: logRecord._id,
+      status: 'Delivered',
+      recipient: logRecord.recipient,
+      type: logRecord.type,
+    });
+
+    logger.info(`[Mail:${providerLabel}] Retry succeeded for log ${emailLogId} to ${logRecord.recipient}`);
     return {
       success: true,
       messageId: info.messageId,
@@ -520,19 +594,26 @@ export const retryEmail = async (emailLogId) => {
  * 7. Live Email Preview for Dashboard Composer
  */
 export const previewEmail = ({ type, data = {} }) => {
+  let rendered;
   switch (type) {
     case 'quote_confirmation':
-      return renderQuoteConfirmation(data);
+      rendered = renderQuoteConfirmation(data);
+      break;
     case 'quote_notification':
-      return renderQuoteNotification(data);
+      rendered = renderQuoteNotification(data);
+      break;
     case 'contact_confirmation':
-      return renderContactConfirmation(data);
+      rendered = renderContactConfirmation(data);
+      break;
     case 'contact_notification':
-      return renderContactNotification(data);
+      rendered = renderContactNotification(data);
+      break;
     case 'admin_reply':
     default:
-      return renderAdminReply(data);
+      rendered = renderAdminReply(data);
+      break;
   }
+  return resolvePreviewCids(rendered);
 };
 
 /**
