@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeRichText } from '../../src/middleware/validation.middleware.js';
-import { getResourceType } from '../../src/services/cloudinary.service.js';
+import { getResourceType, parseCloudinaryAsset } from '../../src/services/cloudinary.service.js';
 import { mongoSanitize, xssClean } from '../../src/middleware/sanitization.middleware.js';
 import env from '../../src/config/env.js';
 
@@ -88,5 +88,24 @@ test('Upload Configuration - all required embroidery and vector formats are whit
       `Extension '${ext}' should be in ALLOWED_EXTENSIONS`
     );
   }
+});
+
+test('Cloudinary Service - parseCloudinaryAsset parses raw PDF URLs accurately for signed download fallback', () => {
+  const parsed = parseCloudinaryAsset(
+    'https://res.cloudinary.com/doqjjtzn/raw/upload/v1797274814/looplayer/BF_Dog-1797274812879-124310639_u8omjq.pdf'
+  );
+  assert.equal(parsed.resourceType, 'raw');
+  assert.equal(parsed.publicId, 'looplayer/BF_Dog-1797274812879-124310639_u8omjq.pdf');
+  assert.equal(parsed.format, '');
+
+  const parsedImg = parseCloudinaryAsset({
+    url: 'https://res.cloudinary.com/doqjjtzn/image/upload/v1/looplayer/sample_logo.png',
+    publicId: 'looplayer/sample_logo',
+    resourceType: 'image',
+    format: 'png',
+  });
+  assert.equal(parsedImg.resourceType, 'image');
+  assert.equal(parsedImg.publicId, 'looplayer/sample_logo');
+  assert.equal(parsedImg.format, 'png');
 });
 
