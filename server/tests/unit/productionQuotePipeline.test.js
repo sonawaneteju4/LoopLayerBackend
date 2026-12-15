@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Quote from '../../src/models/Quote.js';
+import { findTargetQuoteFile } from '../../src/services/quote.service.js';
 import env from '../../src/config/env.js';
 import { quoteLimiter } from '../../src/middleware/rateLimiter.middleware.js';
 
@@ -88,5 +89,29 @@ test('Rate Limiter - Quote Limiter configuration adheres to 20 requests per 15 m
 test('File Upload Specs - Max 10 files and 20MB limit enforced in config', () => {
   assert.equal(env.UPLOAD.MAX_FILE_COUNT, 10);
   assert.equal(env.UPLOAD.MAX_FILE_SIZE_MB, 20);
+});
+
+test('Quote Service - findTargetQuoteFile resolves independent _ids across uploadedFiles and files', () => {
+  const quoteDoc = new Quote({
+    requestId: 'LLD-2026-000028',
+    customer: {
+      firstName: 'Test',
+      email: 'test@example.com',
+      phone: '+1 555-0199',
+      country: 'United States',
+    },
+    service: 'Embroidery Digitizing',
+    projectRequirements: 'Test',
+    uploadedFiles: [{ filename: 'BF Dog.pdf', originalName: 'BF Dog.pdf', url: 'https://res.cloudinary.com/demo/raw/upload/v1/BF_Dog.pdf' }],
+    files: [{ filename: 'BF Dog.pdf', originalName: 'BF Dog.pdf', url: 'https://res.cloudinary.com/demo/raw/upload/v1/BF_Dog.pdf' }],
+  });
+
+  const uploadedId = quoteDoc.uploadedFiles[0]._id.toString();
+  const filesId = quoteDoc.files[0]._id.toString();
+  assert.notEqual(uploadedId, filesId);
+
+  assert.ok(findTargetQuoteFile(quoteDoc, uploadedId));
+  assert.ok(findTargetQuoteFile(quoteDoc, filesId));
+  assert.ok(findTargetQuoteFile(quoteDoc, encodeURIComponent('BF Dog.pdf')));
 });
 

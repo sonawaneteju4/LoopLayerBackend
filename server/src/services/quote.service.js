@@ -322,6 +322,36 @@ export const streamQuoteFilesZip = async (idOrRequestId, res) => {
 };
 
 /**
+ * Locates an uploaded file on a quote across both uploadedFiles and files arrays
+ * (each Mongoose subdocument array assigns independent _ids).
+ */
+export const findTargetQuoteFile = (quote, fileIdentifier) => {
+  const allFiles = [
+    ...(quote?.uploadedFiles || []),
+    ...(quote?.files || []),
+  ];
+  if (allFiles.length === 0) return null;
+
+  let decodedIdentifier = String(fileIdentifier || '');
+  try {
+    decodedIdentifier = decodeURIComponent(decodedIdentifier);
+  } catch {
+    // Keep raw identifier if malformed URI sequence
+  }
+
+  return (
+    allFiles.find(
+      (f) =>
+        f?._id?.toString() === decodedIdentifier ||
+        f?.publicId === decodedIdentifier ||
+        f?.cloudinaryId === decodedIdentifier ||
+        f?.filename === decodedIdentifier ||
+        f?.originalName === decodedIdentifier
+    ) || null
+  );
+};
+
+/**
  * Streams a single uploaded file belonging to a quote directly to the client
  */
 export const streamSingleQuoteFile = async (idOrRequestId, fileIdentifier, res, { inline = false } = {}) => {
@@ -330,25 +360,14 @@ export const streamSingleQuoteFile = async (idOrRequestId, fileIdentifier, res, 
     throw ApiError.notFound(`Quote request '${idOrRequestId}' not found`);
   }
 
-  const allFiles = quote.files?.length > 0 ? quote.files : quote.uploadedFiles || [];
+  const allFiles = [...(quote.uploadedFiles || []), ...(quote.files || [])];
   if (allFiles.length === 0) {
     throw ApiError.notFound(`Quote '${quote.requestId}' has no uploaded files to download`);
   }
 
-  const decodedIdentifier = decodeURIComponent(String(fileIdentifier || ''));
-
-  // Find file by _id, publicId, cloudinaryId, or filename
-  const targetFile = allFiles.find(
-    (f) =>
-      f._id?.toString() === decodedIdentifier ||
-      f.publicId === decodedIdentifier ||
-      f.cloudinaryId === decodedIdentifier ||
-      f.filename === decodedIdentifier ||
-      f.originalName === decodedIdentifier
-  );
-
+  const targetFile = findTargetQuoteFile(quote, fileIdentifier);
   if (!targetFile) {
-    throw ApiError.notFound(`File '${decodedIdentifier}' not found on quote '${quote.requestId}'`);
+    throw ApiError.notFound(`File '${fileIdentifier}' not found on quote '${quote.requestId}'`);
   }
 
   const filename = (targetFile.filename || targetFile.originalName || 'downloaded-file').replace(/"/g, '');
