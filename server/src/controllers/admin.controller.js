@@ -127,7 +127,8 @@ export const deleteQuote = async (req, res, next) => {
 export const downloadSingleQuoteFile = async (req, res, next) => {
   try {
     const { id, fileId } = req.params;
-    await quoteService.streamSingleQuoteFile(id, fileId, res);
+    const inline = req.query.inline === 'true' || req.query.inline === '1';
+    await quoteService.streamSingleQuoteFile(id, fileId, res, { inline });
   } catch (error) {
     next(error);
   }

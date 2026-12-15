@@ -1,5 +1,6 @@
 import { EmailLayout, PrimaryButton, Divider, InfoCard, Table } from './components/index.js';
 import env from '../config/env.js';
+import cloudinaryService from '../services/cloudinary.service.js';
 
 /**
  * Admin Quote Notification Email Template
@@ -56,18 +57,25 @@ export const renderQuoteNotification = (quote) => {
   let filesHtml = '<p style="font-size: 13px; color: #64748B; font-style: italic; margin: 0;">No files attached.</p>';
   if (allFiles && allFiles.length > 0) {
     const listItems = allFiles
-      .map(
-        (f) => `
+      .map((f) => {
+        const displayName = f.filename || f.originalName || 'file';
+        const isProtectedFormat = /\.(pdf|zip)($|\?)/i.test(displayName) || /\.(pdf|zip)($|\?)/i.test(f.url || '');
+        const signedHref = cloudinaryService.getSignedDownloadUrl(f, {
+          attachment: true,
+          expiresInSeconds: 7 * 24 * 3600,
+        });
+        const downloadHref = isProtectedFormat ? (signedHref || f.url) : f.url;
+        return `
         <li style="margin-bottom: 8px; font-size: 13px; line-height: 20px;">
-          <a href="${f.url}" target="_blank" rel="noopener noreferrer" style="color: #2563EB; font-weight: 600; text-decoration: underline;">
-            ${f.filename || f.originalName}
+          <a href="${downloadHref}" target="_blank" rel="noopener noreferrer" style="color: #2563EB; font-weight: 600; text-decoration: underline;">
+            ${displayName}
           </a>
           <span style="color: #64748B;"> &bull; ${Math.round((f.size || f.fileSize || 0) / 1024)} KB &bull; Type: ${f.type || f.mime || f.format || 'file'}</span>
           <br />
-          <span style="font-size: 11px; color: #94A3B8;">Cloudinary: <a href="${f.url}" target="_blank" style="color: #64748B;">${f.url}</a></span>
+          <span style="font-size: 11px; color: #94A3B8;">Cloudinary: <a href="${downloadHref}" target="_blank" style="color: #64748B;">${f.url}</a></span>
         </li>
-      `
-      )
+      `;
+      })
       .join('');
     filesHtml = `<ul style="margin: 0; padding-left: 20px; color: #334155;">${listItems}</ul>`;
   }

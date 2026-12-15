@@ -124,19 +124,108 @@ export const deleteMultipleFiles = async (files = []) => {
 };
 
 /**
- * Fetches a remote file as an HTTP readable stream for dynamic ZIP generation
+ * Extracts Cloudinary resource metadata (publicId, resourceType, format) from a file object or URL
+ */
+export const parseCloudinaryAsset = (fileOrUrl) => {
+  const isString = typeof fileOrUrl === 'string';
+  const rawUrl = isString ? fileOrUrl : fileOrUrl?.url || '';
+  let publicId = !isString ? (fileOrUrl?.publicId || fileOrUrl?.cloudinaryId || '') : '';
+  let resourceType = !isString ? (fileOrUrl?.resourceType || '') : '';
+  let format = !isString ? (fileOrUrl?.format || '') : '';
+
+  const match = rawUrl.match(
+    /res\.cloudinary\.com\/[^/]+\/(image|raw|video)\/upload\/(?:s--[^/]+--\/)?(?:v\d+\/)?(.+)$/i
+  );
+
+  if (match) {
+    if (!resourceType) resourceType = match[1].toLowerCase();
+    const extractedId = decodeURIComponent(match[2].split('?')[0]);
+    if (!publicId) {
+      publicId = extractedId;
+    }
+  }
+
+  if (!resourceType && rawUrl) {
+    resourceType = getResourceType(rawUrl);
+  }
+  resourceType = resourceType || 'raw';
+
+  if (resourceType !== 'raw') {
+    const extMatch = publicId.match(/\.([a-zA-Z0-9]+)$/);
+    if (extMatch) {
+      format = format || extMatch[1].toLowerCase();
+      publicId = publicId.slice(0, -extMatch[0].length);
+    } else if (!format && rawUrl) {
+      const urlExt = path.extname(rawUrl.split('?')[0]).replace('.', '').toLowerCase();
+      if (urlExt) format = urlExt;
+    }
+  } else {
+    // Raw assets include extension inside publicId
+    format = '';
+  }
+
+  return { rawUrl, publicId, resourceType, format };
+};
+
+/**
+ * Generates an authenticated Cloudinary private_download_url that bypasses CDN PDF/ZIP ACL blocks
+ */
+export const getSignedDownloadUrl = (
+  fileOrUrl,
+  { expiresInSeconds = 3600, attachment = false } = {}
+) => {
+  const { rawUrl, publicId, resourceType, format } = parseCloudinaryAsset(fileOrUrl);
+  if (!publicId || !env.CLOUDINARY.API_KEY || !env.CLOUDINARY.API_SECRET || !env.CLOUDINARY.CLOUD_NAME) {
+    return rawUrl || null;
+  }
+
+  try {
+    return cloudinary.utils.private_download_url(publicId, format, {
+      resource_type: resourceType,
+      type: 'upload',
+      attachment: Boolean(attachment),
+      expires_at: Math.floor(Date.now() / 1000) + expiresInSeconds,
+    });
+  } catch (err) {
+    logger.warn(`[Cloudinary] Could not generate signed download URL for ${publicId}: ${err.message}`);
+    return rawUrl || null;
+  }
+};
+
+/**
+ * Fetches a remote file as an HTTP readable stream for dynamic ZIP generation and file downloads.
+ * Automatically uses authenticated Cloudinary download URLs to avoid 401 PDF/ZIP ACL failures.
  *
- * @param {string} url - Secure URL
+ * @param {string|Object} fileOrUrl - Secure URL or file metadata object
  * @returns {Promise<import('stream').Readable>}
  */
-export const getFileStream = async (url) => {
-  const response = await axios({
-    method: 'get',
-    url,
-    responseType: 'stream',
-    timeout: 30000,
-  });
-  return response.data;
+export const getFileStream = async (fileOrUrl) => {
+  const { rawUrl } = parseCloudinaryAsset(fileOrUrl);
+  const signedUrl = getSignedDownloadUrl(fileOrUrl, { expiresInSeconds: 3600, attachment: false });
+  const primaryUrl = signedUrl || rawUrl;
+
+  try {
+    const response = await axios({
+      method: 'get',
+      url: primaryUrl,
+      responseType: 'stream',
+      timeout: 30000,
+    });
+    return response.data;
+  } catch (err) {
+    // Fallback to rawUrl if signed API download differs from direct asset URL
+    if (rawUrl && primaryUrl !== rawUrl) {
+      logger.warn(`[Cloudinary] Primary stream failed (${err.message}), falling back to raw URL`);
+      const fallbackRes = await axios({
+        method: 'get',
+        url: rawUrl,
+        responseType: 'stream',
+        timeout: 30000,
+      });
+      return fallbackRes.data;
+    }
+    throw err;
+  }
 };
 
 /**
@@ -189,6 +278,8 @@ export const uploadEmailAttachment = async ({ filename, mime = 'application/octe
 
 export default {
   getResourceType,
+  parseCloudinaryAsset,
+  getSignedDownloadUrl,
   uploadFile,
   uploadMultipleFiles,
   deleteFile,

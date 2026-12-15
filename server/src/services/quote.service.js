@@ -308,12 +308,13 @@ export const streamQuoteFilesZip = async (idOrRequestId, res) => {
   // Download and append each file stream into archive
   for (let i = 0; i < quote.uploadedFiles.length; i++) {
     const file = quote.uploadedFiles[i];
+    const baseName = file.originalName || file.filename || `artwork-${i + 1}`;
     try {
-      const stream = await cloudinaryService.getFileStream(file.url);
-      const safeFilename = `${i + 1}-${file.originalName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const stream = await cloudinaryService.getFileStream(file);
+      const safeFilename = `${i + 1}-${baseName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
       archive.append(stream, { name: safeFilename });
     } catch (err) {
-      logger.error(`[ZIP Archive] Failed to stream file ${file.originalName} (${file.url}): ${err.message}`);
+      logger.error(`[ZIP Archive] Failed to stream file ${baseName} (${file.url}): ${err.message}`);
     }
   }
 
@@ -323,7 +324,7 @@ export const streamQuoteFilesZip = async (idOrRequestId, res) => {
 /**
  * Streams a single uploaded file belonging to a quote directly to the client
  */
-export const streamSingleQuoteFile = async (idOrRequestId, fileIdentifier, res) => {
+export const streamSingleQuoteFile = async (idOrRequestId, fileIdentifier, res, { inline = false } = {}) => {
   const quote = await findQuoteByIdOrRequestId(idOrRequestId);
   if (!quote) {
     throw ApiError.notFound(`Quote request '${idOrRequestId}' not found`);
@@ -334,25 +335,49 @@ export const streamSingleQuoteFile = async (idOrRequestId, fileIdentifier, res) 
     throw ApiError.notFound(`Quote '${quote.requestId}' has no uploaded files to download`);
   }
 
+  const decodedIdentifier = decodeURIComponent(String(fileIdentifier || ''));
+
   // Find file by _id, publicId, cloudinaryId, or filename
   const targetFile = allFiles.find(
     (f) =>
-      f._id?.toString() === fileIdentifier ||
-      f.publicId === fileIdentifier ||
-      f.cloudinaryId === fileIdentifier ||
-      f.filename === fileIdentifier ||
-      f.originalName === fileIdentifier
+      f._id?.toString() === decodedIdentifier ||
+      f.publicId === decodedIdentifier ||
+      f.cloudinaryId === decodedIdentifier ||
+      f.filename === decodedIdentifier ||
+      f.originalName === decodedIdentifier
   );
 
   if (!targetFile) {
-    throw ApiError.notFound(`File '${fileIdentifier}' not found on quote '${quote.requestId}'`);
+    throw ApiError.notFound(`File '${decodedIdentifier}' not found on quote '${quote.requestId}'`);
   }
 
-  const filename = targetFile.filename || targetFile.originalName || 'downloaded-file';
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.setHeader('Content-Type', targetFile.type || targetFile.mime || 'application/octet-stream');
+  const filename = (targetFile.filename || targetFile.originalName || 'downloaded-file').replace(/"/g, '');
+  const ext = filename.split('.').pop()?.toLowerCase();
+  const contentTypeMap = {
+    pdf: 'application/pdf',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    svg: 'image/svg+xml',
+    webp: 'image/webp',
+    zip: 'application/zip',
+  };
+  const resolvedMime = contentTypeMap[ext] || targetFile.type || targetFile.mime || 'application/octet-stream';
+  const disposition = inline ? 'inline' : 'attachment';
 
-  const fileStream = await cloudinaryService.getFileStream(targetFile.url);
+  const fileStream = await cloudinaryService.getFileStream(targetFile);
+  res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
+  res.setHeader('Content-Type', resolvedMime);
+
+  fileStream.on('error', (err) => {
+    logger.error(`[File Download] Stream failed for ${filename}: ${err.message}`);
+    if (!res.headersSent) {
+      res.status(502).json({ success: false, message: 'Failed to stream file from storage' });
+    } else {
+      res.destroy(err);
+    }
+  });
+
   fileStream.pipe(res);
 };
 
