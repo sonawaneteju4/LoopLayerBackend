@@ -1,13 +1,13 @@
-import mongoose from 'mongoose';
-import archiver from 'archiver';
-import Quote from '../models/Quote.js';
-import generateRequestId from '../utils/generateRequestId.js';
-import cloudinaryService from './cloudinary.service.js';
-import mailService from './mail.service.js';
-import sseService from './sse.service.js';
-import { sanitizeRichText } from '../middleware/validation.middleware.js';
-import { ApiError } from '../utils/response.js';
-import logger, { logUpload } from '../utils/logger.js';
+import mongoose from "mongoose";
+import archiver from "archiver";
+import Quote from "../models/Quote.js";
+import generateRequestId from "../utils/generateRequestId.js";
+import cloudinaryService from "./cloudinary.service.js";
+import mailService from "./mail.service.js";
+import sseService from "./sse.service.js";
+import { sanitizeRichText } from "../middleware/validation.middleware.js";
+import { ApiError } from "../utils/response.js";
+import logger, { logUpload } from "../utils/logger.js";
 
 /**
  * Helper to query quote by either sequential Request ID (LLD-2026-000001) or MongoDB ObjectId
@@ -37,10 +37,15 @@ export const createQuote = async (quoteData, files = []) => {
   }
 
   // 3. Normalize Name (handles name or firstName/lastName)
-  const rawFullName = (quoteData.name || `${quoteData.firstName || ''} ${quoteData.lastName || ''}`).trim();
+  const rawFullName = (
+    quoteData.name || `${quoteData.firstName || ""} ${quoteData.lastName || ""}`
+  ).trim();
   const nameParts = rawFullName.split(/\s+/).filter(Boolean);
-  const firstName = (quoteData.firstName || nameParts[0] || '').trim();
-  const lastName = (quoteData.lastName || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : '')).trim();
+  const firstName = (quoteData.firstName || nameParts[0] || "").trim();
+  const lastName = (
+    quoteData.lastName ||
+    (nameParts.length > 1 ? nameParts.slice(1).join(" ") : "")
+  ).trim();
 
   // 4. Map uploaded files to schema
   const formattedFiles = uploadedFilesMetadata.map((f) => ({
@@ -54,17 +59,21 @@ export const createQuote = async (quoteData, files = []) => {
     cloudinaryId: f.publicId,
     publicId: f.publicId,
     format: f.format,
-    resourceType: f.resourceType || 'raw',
+    resourceType: f.resourceType || "raw",
   }));
 
   // 5. Turnaround & Rush Resolution
-  const rawTurnaround = (quoteData.turnaround || quoteData.urgency || 'Standard').trim();
+  const rawTurnaround = (
+    quoteData.turnaround ||
+    quoteData.urgency ||
+    "Standard"
+  ).trim();
   const isRush = /rush|urgent|express/i.test(rawTurnaround);
-  let turnaround = 'Standard';
+  let turnaround = "Standard";
   if (/super/i.test(rawTurnaround)) {
-    turnaround = 'Super Rush (2-4 hrs)';
+    turnaround = "Super Rush (2-4 hrs)";
   } else if (isRush) {
-    turnaround = 'Rush (4-6 hrs)';
+    turnaround = "Rush (4-6 hrs)";
   }
 
   // 6. Assemble Quote Document
@@ -77,18 +86,20 @@ export const createQuote = async (quoteData, files = []) => {
       phone: quoteData.phone,
       country: quoteData.country,
     },
-    service: quoteData.service || 'Embroidery Digitizing',
+    service: quoteData.service || "Embroidery Digitizing",
     dimensions: {
       width: quoteData.width ? Number(quoteData.width) : null,
       height: quoteData.height ? Number(quoteData.height) : null,
-      unit: quoteData.unit || 'in',
+      unit: quoteData.unit || "in",
     },
     turnaround,
     isRush,
-    projectRequirements: quoteData.projectRequirements || 'Customer project specifications submitted via website.',
+    projectRequirements:
+      quoteData.projectRequirements ||
+      "Customer project specifications submitted via website.",
     uploadedFiles: formattedFiles,
     files: formattedFiles,
-    status: 'Pending',
+    status: "Pending",
   });
 
   const savedQuote = await quote.save();
@@ -96,7 +107,7 @@ export const createQuote = async (quoteData, files = []) => {
   logUpload(requestId, formattedFiles.length, formattedFiles);
 
   // 6. Broadcast real-time update to connected Admin dashboards
-  sseService.broadcast('NEW_QUOTE', {
+  sseService.broadcast("NEW_QUOTE", {
     requestId: savedQuote.requestId,
     quoteId: savedQuote._id,
     isRush: savedQuote.isRush,
@@ -107,12 +118,18 @@ export const createQuote = async (quoteData, files = []) => {
   // Customer confirmation
   mailService
     .sendQuoteConfirmationToCustomer(savedQuote)
-    .catch((err) => logger.error(`[Mail] Async error in customer confirmation: ${err.message}`));
+    .catch((err) =>
+      logger.error(
+        `[Mail] Async error in customer confirmation: ${err.message}`,
+      ),
+    );
 
   // Admin alert
   mailService
     .sendQuoteAlertToAdmin(savedQuote)
-    .catch((err) => logger.error(`[Mail] Async error in admin quote alert: ${err.message}`));
+    .catch((err) =>
+      logger.error(`[Mail] Async error in admin quote alert: ${err.message}`),
+    );
 
   return savedQuote;
 };
@@ -123,30 +140,30 @@ export const createQuote = async (quoteData, files = []) => {
 export const getQuotes = async ({
   page = 1,
   limit = 10,
-  search = '',
-  status = '',
-  country = '',
-  service = '',
+  search = "",
+  status = "",
+  country = "",
+  service = "",
   dateFrom = null,
   dateTo = null,
-  sortBy = 'createdAt',
-  sortOrder = 'desc',
+  sortBy = "createdAt",
+  sortOrder = "desc",
 } = {}) => {
   const query = {};
 
   // Status Filter
-  if (status && status !== 'All') {
+  if (status && status !== "All") {
     query.status = status;
   }
 
   // Country Filter
   if (country) {
-    query['customer.country'] = { $regex: country, $options: 'i' };
+    query["customer.country"] = { $regex: country, $options: "i" };
   }
 
   // Service Filter
   if (service) {
-    query.service = { $regex: service, $options: 'i' };
+    query.service = { $regex: service, $options: "i" };
   }
 
   // Date Range Filter
@@ -163,14 +180,14 @@ export const getQuotes = async ({
   }
 
   // Global Search
-  if (search && search.trim() !== '') {
-    const searchRegex = { $regex: search.trim(), $options: 'i' };
+  if (search && search.trim() !== "") {
+    const searchRegex = { $regex: search.trim(), $options: "i" };
     query.$or = [
       { requestId: searchRegex },
-      { 'customer.firstName': searchRegex },
-      { 'customer.lastName': searchRegex },
-      { 'customer.email': searchRegex },
-      { 'customer.country': searchRegex },
+      { "customer.firstName": searchRegex },
+      { "customer.lastName": searchRegex },
+      { "customer.email": searchRegex },
+      { "customer.country": searchRegex },
       { service: searchRegex },
     ];
   }
@@ -179,7 +196,7 @@ export const getQuotes = async ({
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
   const skip = (pageNum - 1) * limitNum;
 
-  const sortDirection = sortOrder.toLowerCase() === 'asc' ? 1 : -1;
+  const sortDirection = sortOrder.toLowerCase() === "asc" ? 1 : -1;
   const sortCriteria = { [sortBy]: sortDirection };
 
   const [quotes, total] = await Promise.all([
@@ -212,7 +229,10 @@ export const getQuoteById = async (idOrRequestId) => {
 /**
  * Update quote status and append internal notes
  */
-export const updateQuote = async (idOrRequestId, { status, internalNotes, author = 'Admin' }) => {
+export const updateQuote = async (
+  idOrRequestId,
+  { status, internalNotes, author = "Admin" },
+) => {
   const quote = await findQuoteByIdOrRequestId(idOrRequestId);
   if (!quote) {
     throw ApiError.notFound(`Quote request '${idOrRequestId}' not found`);
@@ -231,7 +251,7 @@ export const updateQuote = async (idOrRequestId, { status, internalNotes, author
   }
 
   await quote.save();
-  sseService.broadcast('QUOTE_UPDATED', {
+  sseService.broadcast("QUOTE_UPDATED", {
     requestId: quote.requestId,
     quoteId: quote._id,
     status: quote.status,
@@ -251,12 +271,14 @@ export const deleteQuote = async (idOrRequestId) => {
   // Asynchronously cleanup files on Cloudinary
   if (quote.uploadedFiles && quote.uploadedFiles.length > 0) {
     cloudinaryService.deleteMultipleFiles(quote.uploadedFiles).catch((err) => {
-      logger.error(`[Quote] Error deleting Cloudinary files for ${quote.requestId}: ${err.message}`);
+      logger.error(
+        `[Quote] Error deleting Cloudinary files for ${quote.requestId}: ${err.message}`,
+      );
     });
   }
 
   await Quote.findByIdAndDelete(quote._id);
-  sseService.broadcast('QUOTE_DELETED', {
+  sseService.broadcast("QUOTE_DELETED", {
     requestId: quote.requestId,
     quoteId: quote._id,
   });
@@ -275,30 +297,42 @@ export const streamQuoteFilesZip = async (idOrRequestId, res) => {
   }
 
   if (!quote.uploadedFiles || quote.uploadedFiles.length === 0) {
-    throw ApiError.badRequest(`Quote '${quote.requestId}' has no uploaded files to download`);
+    throw ApiError.badRequest(
+      `Quote '${quote.requestId}' has no uploaded files to download`,
+    );
   }
 
   // Set HTTP headers for dynamic download
   const zipFilename = `${quote.requestId}-files.zip`;
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="${zipFilename}"`);
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", `attachment; filename="${zipFilename}"`);
 
-  const archive = archiver('zip', {
+  const archive = archiver("zip", {
     zlib: { level: 6 }, // Balanced compression ratio vs CPU usage
   });
 
-  archive.on('warning', (err) => {
-    if (err.code === 'ENOENT') {
-      logger.warn(`[ZIP Archive] Warning while archiving files for ${quote.requestId}: ${err.message}`);
+  archive.on("warning", (err) => {
+    if (err.code === "ENOENT") {
+      logger.warn(
+        `[ZIP Archive] Warning while archiving files for ${quote.requestId}: ${err.message}`,
+      );
     } else {
       throw err;
     }
   });
 
-  archive.on('error', (err) => {
-    logger.error(`[ZIP Archive] Error while archiving files for ${quote.requestId}: ${err.message}`);
+  archive.on("error", (err) => {
+    logger.error(
+      `[ZIP Archive] Error while archiving files for ${quote.requestId}: ${err.message}`,
+    );
     if (!res.headersSent) {
-      res.status(500).json({ success: false, message: 'Failed to generate ZIP archive', errors: [err.message] });
+      res
+        .status(500)
+        .json({
+          success: false,
+          message: "Failed to generate ZIP archive",
+          errors: [err.message],
+        });
     }
   });
 
@@ -311,10 +345,12 @@ export const streamQuoteFilesZip = async (idOrRequestId, res) => {
     const baseName = file.originalName || file.filename || `artwork-${i + 1}`;
     try {
       const stream = await cloudinaryService.getFileStream(file);
-      const safeFilename = `${i + 1}-${baseName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const safeFilename = `${i + 1}-${baseName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
       archive.append(stream, { name: safeFilename });
     } catch (err) {
-      logger.error(`[ZIP Archive] Failed to stream file ${baseName} (${file.url}): ${err.message}`);
+      logger.error(
+        `[ZIP Archive] Failed to stream file ${baseName} (${file.url}): ${err.message}`,
+      );
     }
   }
 
@@ -326,13 +362,10 @@ export const streamQuoteFilesZip = async (idOrRequestId, res) => {
  * (each Mongoose subdocument array assigns independent _ids).
  */
 export const findTargetQuoteFile = (quote, fileIdentifier) => {
-  const allFiles = [
-    ...(quote?.uploadedFiles || []),
-    ...(quote?.files || []),
-  ];
+  const allFiles = [...(quote?.uploadedFiles || []), ...(quote?.files || [])];
   if (allFiles.length === 0) return null;
 
-  let decodedIdentifier = String(fileIdentifier || '');
+  let decodedIdentifier = String(fileIdentifier || "");
   try {
     decodedIdentifier = decodeURIComponent(decodedIdentifier);
   } catch {
@@ -346,7 +379,7 @@ export const findTargetQuoteFile = (quote, fileIdentifier) => {
         f?.publicId === decodedIdentifier ||
         f?.cloudinaryId === decodedIdentifier ||
         f?.filename === decodedIdentifier ||
-        f?.originalName === decodedIdentifier
+        f?.originalName === decodedIdentifier,
     ) || null
   );
 };
@@ -354,7 +387,12 @@ export const findTargetQuoteFile = (quote, fileIdentifier) => {
 /**
  * Streams a single uploaded file belonging to a quote directly to the client
  */
-export const streamSingleQuoteFile = async (idOrRequestId, fileIdentifier, res, { inline = false } = {}) => {
+export const streamSingleQuoteFile = async (
+  idOrRequestId,
+  fileIdentifier,
+  res,
+  { inline = false } = {},
+) => {
   const quote = await findQuoteByIdOrRequestId(idOrRequestId);
   if (!quote) {
     throw ApiError.notFound(`Quote request '${idOrRequestId}' not found`);
@@ -362,36 +400,58 @@ export const streamSingleQuoteFile = async (idOrRequestId, fileIdentifier, res, 
 
   const allFiles = [...(quote.uploadedFiles || []), ...(quote.files || [])];
   if (allFiles.length === 0) {
-    throw ApiError.notFound(`Quote '${quote.requestId}' has no uploaded files to download`);
+    throw ApiError.notFound(
+      `Quote '${quote.requestId}' has no uploaded files to download`,
+    );
   }
 
   const targetFile = findTargetQuoteFile(quote, fileIdentifier);
   if (!targetFile) {
-    throw ApiError.notFound(`File '${fileIdentifier}' not found on quote '${quote.requestId}'`);
+    throw ApiError.notFound(
+      `File '${fileIdentifier}' not found on quote '${quote.requestId}'`,
+    );
   }
 
-  const filename = (targetFile.filename || targetFile.originalName || 'downloaded-file').replace(/"/g, '');
-  const ext = filename.split('.').pop()?.toLowerCase();
+  const filename = (
+    targetFile.filename ||
+    targetFile.originalName ||
+    "downloaded-file"
+  ).replace(/"/g, "");
+  const ext = filename.split(".").pop()?.toLowerCase();
   const contentTypeMap = {
-    pdf: 'application/pdf',
-    png: 'image/png',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    svg: 'image/svg+xml',
-    webp: 'image/webp',
-    zip: 'application/zip',
+    pdf: "application/pdf",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    svg: "image/svg+xml",
+    webp: "image/webp",
+    zip: "application/zip",
   };
-  const resolvedMime = contentTypeMap[ext] || targetFile.type || targetFile.mime || 'application/octet-stream';
-  const disposition = inline ? 'inline' : 'attachment';
+  const resolvedMime =
+    contentTypeMap[ext] ||
+    targetFile.type ||
+    targetFile.mime ||
+    "application/octet-stream";
+  const disposition = inline ? "inline" : "attachment";
 
   const fileStream = await cloudinaryService.getFileStream(targetFile);
-  res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
-  res.setHeader('Content-Type', resolvedMime);
+  res.setHeader(
+    "Content-Disposition",
+    `${disposition}; filename="${filename}"`,
+  );
+  res.setHeader("Content-Type", resolvedMime);
 
-  fileStream.on('error', (err) => {
-    logger.error(`[File Download] Stream failed for ${filename}: ${err.message}`);
+  fileStream.on("error", (err) => {
+    logger.error(
+      `[File Download] Stream failed for ${filename}: ${err.message}`,
+    );
     if (!res.headersSent) {
-      res.status(502).json({ success: false, message: 'Failed to stream file from storage' });
+      res
+        .status(502)
+        .json({
+          success: false,
+          message: "Failed to stream file from storage",
+        });
     } else {
       res.destroy(err);
     }
@@ -403,7 +463,10 @@ export const streamSingleQuoteFile = async (idOrRequestId, fileIdentifier, res, 
 /**
  * Send an email directly to the customer from the dashboard and record in Quote email history
  */
-export const sendCustomerReply = async (idOrRequestId, { subject, message, attachments = [], sentBy = 'Admin' }) => {
+export const sendCustomerReply = async (
+  idOrRequestId,
+  { subject, message, attachments = [], sentBy = "Admin" },
+) => {
   const quote = await findQuoteByIdOrRequestId(idOrRequestId);
   if (!quote) {
     throw ApiError.notFound(`Quote request '${idOrRequestId}' not found`);
@@ -448,4 +511,3 @@ export default {
   streamSingleQuoteFile,
   sendCustomerReply,
 };
-
